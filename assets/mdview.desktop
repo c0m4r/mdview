@@ -1,0 +1,17 @@
+[Desktop Entry]
+Name=Markdown Viewer
+GenericName=Markdown Reader
+Comment=Secure, lightweight native Markdown viewer for Linux
+Exec=mdview %f
+Icon=text-markdown
+Terminal=false
+Type=Application
+Categories=Utility;TextEditor;Office;Viewer;
+MimeType=text/markdown;text/x-markdown;text/plain;
+Keywords=markdown;viewer;preview;reader;editor;
+StartupNotify=true
+Actions=NewWindow;
+
+[Desktop Action NewWindow]
+Name=New Window
+Exec=mdview

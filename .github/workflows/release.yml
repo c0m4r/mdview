@@ -1,0 +1,80 @@
+name: Release
+
+# Pushing a version tag (for example 0.7.0) builds the binary in CI, signs a
+# SLSA build provenance attestation for it, and creates a draft release for
+# review. Verify a downloaded binary with:
+#   gh attestation verify mdview-<version>-amd64 --repo c0m4r/mdview
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOPROXY: https://proxy.golang.org
+  GOSUMDB: sum.golang.org
+  GOPRIVATE: ""
+  GONOSUMDB: ""
+  GONOPROXY: ""
+  GOINSECURE: ""
+
+jobs:
+  release:
+    name: Build, attest and draft the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the draft release
+      id-token: write # sign the attestation with a Sigstore certificate
+      attestations: write # store the attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install GTK 3 headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev pkg-config
+      - name: No third-party modules
+        run: |
+          go mod tidy -diff
+          test "$(go list -m all)" = mdview
+      - name: Test
+        run: |
+          go vet ./...
+          go test -race ./...
+      # The tag is the version: it is linked into the binary, which is then
+      # asked for it.
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir dist
+          go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$TAG" -o "dist/mdview-$TAG-amd64" .
+          test "$("dist/mdview-$TAG-amd64" --version | cut -d' ' -f2)" = "$TAG"
+          cd dist
+          sha256sum mdview-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/mdview-*
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            --notes "Built by GitHub Actions on Ubuntu 24.04 with a build provenance attestation. Needs GTK 3 and glibc 2.38 or later." \
+            dist/mdview-* dist/SHA256SUMS

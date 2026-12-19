@@ -1,0 +1,15 @@
+# mdview has no Go module dependencies, so only the workflows are updated.
+# They pin actions by commit SHA; Dependabot updates the SHA and the version
+# comment together, and only proposes versions that were published at least
+# default-days ago (supply-chain cooldown).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]

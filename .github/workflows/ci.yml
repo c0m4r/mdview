@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Jobs request the permissions they need; the default token can do nothing.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Use exactly the Go version from go.mod (installed by setup-go), never a
+  # toolchain downloaded on the fly, and fetch modules only through the
+  # checksum-verified proxy, without direct VCS access.
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+  GOPROXY: https://proxy.golang.org
+  GOSUMDB: sum.golang.org
+  GOPRIVATE: ""
+  GONOSUMDB: ""
+  GONOPROXY: ""
+  GOINSECURE: ""
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache: a poisoned module or build cache could bypass go.sum.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # mdview is a cgo program: everything below compiles against GTK 3.
+      - name: Install GTK 3 headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev pkg-config
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
+      - name: No hidden Unicode controls (Trojan Source)
+        env:
+          LC_ALL: C.UTF-8 # \x{...} above 0xFF needs PCRE's UTF mode
+        run: |
+          status=0
+          git grep -nIP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{2028}\x{2029}\x{FEFF}\x{1B}]' || status=$?
+          case "$status" in
+            0) echo "::error::bidirectional, zero-width or escape characters found in the sources above"; exit 1 ;;
+            1) echo "No hidden Unicode controls found." ;;
+            *) echo "::error::git grep failed with status $status"; exit 1 ;;
+          esac
+      - name: No third-party modules
+        run: |
+          go mod tidy -diff
+          test "$(go list -m all)" = mdview
+      - name: Vet
+        run: go vet ./...
+      - name: Tests (race detector)
+        run: go test -race -cover ./...
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - name: Vulnerability scan
+        run: "$(go env GOPATH)/bin/govulncheck ./..."
+      - name: Reproducible build
+        run: |
+          build() { go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$1" .; }
+          build "$RUNNER_TEMP/a"
+          go clean -cache
+          build "$RUNNER_TEMP/b"
+          cmp "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          sha256sum "$RUNNER_TEMP/a"
+
+  workflows:
+    name: Workflow security (zizmor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The action installs a hash-pinned zizmor wheel.
+      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        with:
+          version: 1.31.1
+          persona: regular
+          advanced-security: false
+          annotations: true
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low

@@ -1,0 +1,17 @@
+# Build output (make build)
+/mdview
+
+# Go test binaries, coverage and profiles
+*.test
+*.out
+*.prof
+
+# CommonMark spec for the opt-in spec test (see pkg/markdown/spec_test.go)
+spec.json
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
