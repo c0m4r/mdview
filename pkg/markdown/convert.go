@@ -17,6 +17,14 @@ func Parse(input string) *Document {
 	return doc
 }
 
+// ParseCode returns a Document that shows input, the text of a source file,
+// as one code block highlighted as lang. The text is cleaned as Parse
+// cleans Markdown, so invisible controls cannot hide what the code does.
+func ParseCode(input, lang string) *Document {
+	code := strings.TrimSuffix(CleanInput(input), "\n")
+	return &Document{Blocks: []Block{&CodeBlock{Info: lang, Language: lang, Content: code}}}
+}
+
 type converter struct {
 	p        *parser
 	ip       *inlineParser

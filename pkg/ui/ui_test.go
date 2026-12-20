@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mdview/pkg/markdown"
 	"mdview/pkg/render"
 	"mdview/pkg/sandbox"
 )
@@ -44,6 +45,25 @@ func TestFormatFileSize(t *testing.T) {
 	for n, want := range map[int64]string{500: "500 B", 2048: "2.0 KB", 3 << 20: "3.00 MB"} {
 		if got := formatFileSize(n); got != want {
 			t.Errorf("formatFileSize(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestParseDocument(t *testing.T) {
+	script := "#!/bin/bash\n# Title?\necho hi\n"
+	for _, tc := range []struct{ path, lang string }{
+		{"/tmp/run.sh", "sh"},
+		{"/tmp/deploy", "bash"}, // from the "#!" line
+		{"/tmp/notes.md", ""},
+		{"", ""}, // the welcome page is always Markdown
+	} {
+		doc, lang := parseDocument(tc.path, script)
+		if lang != tc.lang {
+			t.Errorf("%q: language %q, want %q", tc.path, lang, tc.lang)
+		}
+		_, isCode := doc.Blocks[0].(*markdown.CodeBlock)
+		if isCode != (tc.lang != "") {
+			t.Errorf("%q: first block is %T", tc.path, doc.Blocks[0])
 		}
 	}
 }

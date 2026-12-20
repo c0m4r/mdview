@@ -36,6 +36,8 @@ Built in **Go 1.27.1** with **ZERO third-party Go dependencies** and Linux **Lan
   - **Go**, **Python**, **C / C++**, **Rust**, **JavaScript / TypeScript**, **Java / Kotlin**
   - **HTML / XML / SVG**, **CSS / SCSS**, **YAML**, **TOML / INI**, **JSON**
   - **Shell / Bash**, **SQL**, **Dockerfile**, **Makefile**, **Diff / Patch**, **Markdown**
+- **Source Files Open as Code**:
+  A file in one of the languages above (`deploy.sh`, `main.go`, `config.yaml`, `Makefile`, `Dockerfile`, `PKGBUILD`, …) is shown as a single highlighted code block instead of being read as Markdown. The language comes from the file name or, for scripts without an extension, from the `#!` line (`#!/usr/bin/env python3`). Markdown, `.txt` and other files are rendered as Markdown as before.
 - **Table of Contents / Document Outline (Ctrl + T)**:
   Interactive popover menu in the HeaderBar listing all document headings ($H_1$, $H_2$, $H_3$) with click-to-scroll navigation.
 - **Live Auto-Reload on File Change (Ctrl + Shift + R)**:

@@ -3,6 +3,7 @@
 *A sandboxed, native Markdown viewer for Linux.*
 
 Open a file with **Ctrl+O**, drop one onto this window, or start `mdview file.md`.
+Scripts and other source files (`.sh`, `.py`, `.go`, `.yaml`, …) open as highlighted code.
 Press **Ctrl+T** for the table of contents and **Ctrl+F** to search.
 
 > [!TIP]

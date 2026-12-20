@@ -24,6 +24,7 @@ import (
 	"mdview/pkg/render"
 	"mdview/pkg/sandbox"
 	"mdview/pkg/security"
+	"mdview/pkg/syntax"
 )
 
 const (
@@ -43,6 +44,7 @@ type App struct {
 	welcome string
 	meta    *security.FileMeta
 	source  string
+	lang    string // language of a source file shown as code; "" for Markdown
 	doc     *markdown.Document
 	out     *render.Output
 	// view width out was laid out for
@@ -115,7 +117,7 @@ func (a *App) explain(err error) string {
 
 func (a *App) display(path string, meta *security.FileMeta, source string, addToHistory bool, keepOffset int) {
 	a.path, a.meta, a.source = path, meta, source
-	a.doc = markdown.Parse(source)
+	a.doc, a.lang = parseDocument(path, source)
 	if addToHistory {
 		if a.historyIdx < len(a.history)-1 {
 			a.history = a.history[:a.historyIdx+1]
@@ -137,6 +139,17 @@ func (a *App) display(path string, meta *security.FileMeta, source string, addTo
 	a.renderDocument(keepOffset)
 	a.updateStatus()
 	a.watch()
+}
+
+// parseDocument parses a file: a source file in a language the
+// highlighter knows becomes one code block, anything else is Markdown.
+func parseDocument(path, source string) (*markdown.Document, string) {
+	if path != "" {
+		if lang := syntax.FileLanguage(path, source); lang != "" {
+			return markdown.ParseCode(source, lang), lang
+		}
+	}
+	return markdown.Parse(source), ""
 }
 
 // renderDocument lays out the current document and puts it on screen.
@@ -403,8 +416,12 @@ func (a *App) updateStatus() {
 	meta := ""
 	if a.meta != nil {
 		file = a.meta.Path
-		minutes := a.meta.WordCount/200 + 1
-		meta = fmt.Sprintf("%s  •  %d words  •  ~%d min read", formatFileSize(a.meta.SizeBytes), a.meta.WordCount, minutes)
+		if a.lang != "" {
+			meta = fmt.Sprintf("%s  •  %d lines", formatFileSize(a.meta.SizeBytes), a.meta.LineCount)
+		} else {
+			minutes := a.meta.WordCount/200 + 1
+			meta = fmt.Sprintf("%s  •  %d words  •  ~%d min read", formatFileSize(a.meta.SizeBytes), a.meta.WordCount, minutes)
+		}
 	}
 	a.statusMeta = meta
 	sec := a.sandbox.Summary()
@@ -482,7 +499,11 @@ func (a *App) copyMarkdown() {
 	c := cstr(a.source)
 	C.ui_copy_text(a.ui, c)
 	free(c)
-	a.flash("✓ Markdown source copied to the clipboard")
+	if a.lang != "" {
+		a.flash("✓ Source copied to the clipboard")
+	} else {
+		a.flash("✓ Markdown source copied to the clipboard")
+	}
 }
 
 func (a *App) showSecurityInfo() {

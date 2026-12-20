@@ -266,3 +266,22 @@ func FuzzParse(f *testing.F) {
 		_ = dump(doc)
 	})
 }
+
+func TestParseCode(t *testing.T) {
+	// Markdown syntax stays literal; line endings and invisible controls are
+	// cleaned as in Markdown documents.
+	doc := ParseCode("#!/bin/sh\r\n# not a heading\r\necho \u202e[x](y)\n", "sh")
+	if len(doc.Blocks) != 1 || len(doc.Footnotes) != 0 || len(doc.Headings()) != 0 {
+		t.Fatalf("ParseCode gave %d blocks, %d footnotes, %d headings", len(doc.Blocks), len(doc.Footnotes), len(doc.Headings()))
+	}
+	cb, ok := doc.Blocks[0].(*CodeBlock)
+	if !ok {
+		t.Fatalf("block is %T, want *CodeBlock", doc.Blocks[0])
+	}
+	if want := "#!/bin/sh\n# not a heading\necho [x](y)"; cb.Content != want || cb.Language != "sh" {
+		t.Errorf("ParseCode = %q (%s), want %q (sh)", cb.Content, cb.Language, want)
+	}
+	if cb := ParseCode("", "go").Blocks[0].(*CodeBlock); cb.Content != "" {
+		t.Errorf("empty file gave %q", cb.Content)
+	}
+}

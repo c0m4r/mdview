@@ -5,29 +5,25 @@ import (
 	"unicode"
 )
 
+// lexers holds the languages that have a lexer of their own; the others
+// are described by GetLanguageDef.
+var lexers = map[string]func(string) []Token{
+	"diff": highlightDiff, "patch": highlightDiff,
+	"json": highlightJSON,
+	"html": highlightHTML, "xml": highlightHTML, "svg": highlightHTML,
+	"css": highlightCSS, "scss": highlightCSS,
+	"yaml": highlightYAML, "yml": highlightYAML,
+	"toml": highlightTOML, "ini": highlightTOML,
+	"dockerfile": highlightDockerfile, "docker": highlightDockerfile,
+	"makefile": highlightMakefile, "make": highlightMakefile,
+	"markdown": highlightMarkdownCode, "md": highlightMarkdownCode,
+}
+
 // Highlight tokenizes code into styled tokens based on language.
 func Highlight(code string, lang string) []Token {
 	lang = strings.ToLower(strings.TrimSpace(lang))
-
-	switch lang {
-	case "diff", "patch":
-		return highlightDiff(code)
-	case "json":
-		return highlightJSON(code)
-	case "html", "xml", "svg":
-		return highlightHTML(code)
-	case "css", "scss":
-		return highlightCSS(code)
-	case "yaml", "yml":
-		return highlightYAML(code)
-	case "toml", "ini":
-		return highlightTOML(code)
-	case "dockerfile", "docker":
-		return highlightDockerfile(code)
-	case "makefile", "make":
-		return highlightMakefile(code)
-	case "markdown", "md":
-		return highlightMarkdownCode(code)
+	if lex, ok := lexers[lang]; ok {
+		return lex(code)
 	}
 
 	langDef := GetLanguageDef(lang)
