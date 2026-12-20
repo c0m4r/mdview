@@ -71,7 +71,7 @@ func gbool(b bool) C.gboolean {
 
 // NewApp initializes GTK and builds the window.
 func NewApp(st sandbox.Status) (*App, error) {
-	ui := C.ui_init(sideMargin)
+	ui := C.ui_init(sideMargin, gbool(st.UnixSockets))
 	if ui == nil {
 		return nil, errors.New("cannot initialize GTK: is a display (WAYLAND_DISPLAY or DISPLAY) available?")
 	}

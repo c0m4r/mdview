@@ -97,6 +97,16 @@ What the sandbox does **not** do:
 
 Two things the viewer needs but must not be able to do itself are done by a small **helper process**, which is forked before the sandbox is applied and checks every request against a fixed policy: handing a confirmed `http`, `https` or `mailto` link to `xdg-open`, and opening a document that lies directly in your home folder (or was named on the command line) after an editor replaced it on save. Landlock ties the permission for a single file to the file, not to its name.
 
+When the viewer starts, the terminal may show this line:
+
+```
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+```
+
+This is expected. glycin, the library GTK uses to decode images and icons, normally runs each decoder in a bubblewrap sandbox of its own. bubblewrap needs user namespaces, which the seccomp filter denies (Landlock would not let it set up its mounts either), so glycin runs the decoders directly. They are child processes of the viewer and inherit its Landlock rules, seccomp filter and `PR_SET_NO_NEW_PRIVS`, so they can reach no more than the viewer itself. glycin writes the line straight to the terminal, so the viewer cannot hide it.
+
+GTK settings are not saved under the sandbox either, because dconf saves them over D-Bus: the file dialog does not remember its size or sort order. The viewer hides dconf's warnings about these failed saves.
+
 ### 3. Process Hardening (`PR_SET_NO_NEW_PRIVS`)
 Enforces `prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)`. The application and any child processes are prevented from gaining elevated privileges (e.g. via SUID binaries).
 

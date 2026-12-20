@@ -1633,12 +1633,55 @@ static void set_default_size(GtkWindow *win) {
 
 static void free_box(gpointer data) { g_free(data); }
 
-AppUI *ui_init(int side_margin) {
+/* Value of a nul-terminated field of a structured log message, or NULL. */
+static const char *log_field(const GLogField *fields, gsize n, const char *key) {
+    for (gsize i = 0; i < n; i++) {
+        if (fields[i].length < 0 && strcmp(fields[i].key, key) == 0) {
+            return fields[i].value;
+        }
+    }
+    return NULL;
+}
+
+/* With the session bus out of reach dconf cannot save settings, and GTK
+ * saves some whenever the file dialog closes (its size, sort order...).
+ * Every attempt fails as intended; only the warning about it is dropped. */
+static GLogWriterOutput quiet_dconf_writer(GLogLevelFlags level, const GLogField *fields, gsize n, gpointer data) {
+    if (level & G_LOG_LEVEL_WARNING) {
+        const char *domain = log_field(fields, n, "GLIB_DOMAIN");
+        const char *message = log_field(fields, n, "MESSAGE");
+        if (g_strcmp0(domain, "dconf") == 0 && message != NULL &&
+            g_str_has_prefix(message, "failed to commit changes to dconf")) {
+            return G_LOG_WRITER_HANDLED;
+        }
+    }
+    return g_log_writer_default(level, fields, n, data);
+}
+
+/* Replaces GtkRecentManager's handler of its "changed" signal, which saves
+ * the list of recently used files (see ui_init). */
+static void recent_changed(GtkRecentManager *manager) {}
+
+AppUI *ui_init(int side_margin, gboolean bus_blocked) {
+    static gboolean writer_set = FALSE; /* GLib allows one writer per process */
+    if (bus_blocked && !writer_set) {
+        g_log_set_writer_func(quiet_dconf_writer, NULL, NULL);
+        writer_set = TRUE;
+    }
     if (!gtk_init_check(NULL, NULL)) {
         return NULL;
     }
     /* A viewer has no business recording "recently used" files. */
     g_object_set(gtk_settings_get_default(), "gtk-recent-files-enabled", FALSE, NULL);
+    /* With that setting off, GTK saves an empty list whenever it saves the
+     * list, as if the user wanted the history forgotten, and the file
+     * dialog saves it after every file chosen. The recent manager therefore
+     * never saves; ui_run avoids the save gtk_main() does on exit. */
+    static gboolean recent_patched = FALSE;
+    if (!recent_patched) {
+        GTK_RECENT_MANAGER_CLASS(g_type_class_ref(GTK_TYPE_RECENT_MANAGER))->changed = recent_changed;
+        recent_patched = TRUE;
+    }
 
     AppUI *app = g_new0(AppUI, 1);
     app->side_margin = side_margin;
@@ -1951,5 +1994,21 @@ void ui_test_pointer(AppUI *app, int x, int y, gboolean click) {
     }
 }
 
-void ui_run(void) { gtk_main(); }
-void ui_quit(void) { gtk_main_quit(); }
+/* gtk_main() saves the list of recently used files when it returns, which
+ * would erase it (see ui_init). The viewer runs a plain main loop instead
+ * and does the other thing gtk_main() does on return itself: offering the
+ * clipboard to a clipboard manager, so that copied text outlives the viewer. */
+static GMainLoop *main_loop;
+
+void ui_run(void) {
+    main_loop = g_main_loop_new(NULL, FALSE);
+    g_main_loop_run(main_loop);
+    g_clear_pointer(&main_loop, g_main_loop_unref);
+    gtk_clipboard_store(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+}
+
+void ui_quit(void) {
+    if (main_loop != NULL) {
+        g_main_loop_quit(main_loop);
+    }
+}

@@ -50,7 +50,7 @@ typedef struct {
 
 typedef struct AppUI AppUI;
 
-AppUI *ui_init(int side_margin);
+AppUI *ui_init(int side_margin, gboolean bus_blocked);
 void ui_run(void);
 void ui_quit(void);
 

@@ -1170,7 +1170,9 @@ __attribute__((constructor)) static void mdview_sandbox_init(void) {
     if (g_private_tmp[0] != '\0') {
         setenv("TMPDIR", g_private_tmp, 1);
     }
-    /* glycin logs expected errors about the sandbox (it cannot list "/"). */
+    /* glycin logs expected errors about the sandbox (it cannot list "/").
+     * Its warning that bubblewrap does not work is printed with eprintln!
+     * and cannot be turned off; the README explains it. */
     setenv("RUST_LOG", "glycin=off,glycin_utils=off", 0);
     g_status.seccomp = install_seccomp();
     if (g_status.seccomp && !g_x11_tcp) {
