@@ -6,7 +6,8 @@
 // in a horizontally scrolling GtkScrolledWindow that is anchored in the main
 // view, so a wide table scrolls by itself instead of widening the whole
 // document. Box views share the tag table of the main buffer, so the theme,
-// links and search highlighting work in them as well.
+// links and search highlighting work in them as well. A very tall box gets
+// only the part of its height near the window (see MdSlice).
 //
 // The buffers hold only the text of the document. What decorates it is drawn
 // by the views (MdView below): the frame, the header with its copy button and
@@ -24,11 +25,14 @@
 #define CODE_RADIUS 6  /* of the corners of a code block */
 #define CODE_BORDER 1  /* width of its frame */
 #define COPIED_MS 1500 /* how long a copy button says so */
+#define SLICE_MIN_HEIGHT 4096 /* a box taller than this is shown in slices */
+#define SLICE_MARGIN 256      /* of a slice, above and below the window */
 
 typedef struct {
     AppUI *app; /* AppUI is declared in bridge.h */
-    GtkWidget *scroll; /* GtkScrolledWindow anchored in the main view */
-    GtkWidget *view;   /* GtkTextView inside it */
+    GtkWidget *holder; /* MdSlice anchored in the main view */
+    GtkWidget *scroll; /* GtkScrolledWindow inside it */
+    GtkWidget *view;   /* GtkTextView inside that */
     GtkTextBuffer *buffer;
     GtkTextChildAnchor *anchor;
     gboolean code;
@@ -540,6 +544,110 @@ void ui_buffer_apply_tags(AppUI *app, char **names, int nnames, const int *spans
  * Boxes
  * ------------------------------------------------------------------------- */
 
+/* The widget anchored in the main view for a box. It is as tall as the box,
+ * but when that is more than SLICE_MIN_HEIGHT it gives the scrolled window
+ * of the box only the part near the window, a slice, and scrolls the text
+ * of the box to the same place. A text view that scrolls sideways draws
+ * through a cache as large as its window, and cairo makes no image taller
+ * than 32767 pixels (fewer on HiDPI screens): a block of a few thousand
+ * lines could not be drawn, and with it the rest of the window.
+ *
+ * GtkTextView allocates its children again whenever it scrolls, relative to
+ * the window that shows its visible part, so the slice follows the page. */
+typedef struct {
+    GtkBin parent;
+    int top; /* where the slice starts in the box */
+} MdSlice;
+
+typedef struct {
+    GtkBinClass parent_class;
+} MdSliceClass;
+
+GType md_slice_get_type(void);
+G_DEFINE_TYPE(MdSlice, md_slice, GTK_TYPE_BIN)
+
+static GtkWidget *slice_view(MdSlice *slice) {
+    GtkWidget *scroll = gtk_bin_get_child(GTK_BIN(slice));
+    return scroll != NULL ? gtk_bin_get_child(GTK_BIN(scroll)) : NULL;
+}
+
+/* Keeps the text of the box scrolled to the slice: GtkTextView moves it
+ * when lines above change height, and when it scrolls to a position. */
+static void slice_scroll_text(MdSlice *slice) {
+    GtkWidget *view = slice_view(slice);
+    if (view == NULL) {
+        return;
+    }
+    GtkAdjustment *adj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(view));
+    if (adj != NULL && gtk_adjustment_get_value(adj) != slice->top) {
+        gtk_adjustment_set_value(adj, slice->top);
+    }
+}
+
+static GtkSizeRequestMode md_slice_get_request_mode(GtkWidget *widget) {
+    (void)widget;
+    return GTK_SIZE_REQUEST_CONSTANT_SIZE;
+}
+
+static void md_slice_get_preferred_width(GtkWidget *widget, int *minimum, int *natural) {
+    GtkWidget *child = gtk_bin_get_child(GTK_BIN(widget));
+    *minimum = *natural = 0;
+    if (child != NULL && gtk_widget_get_visible(child)) {
+        gtk_widget_get_preferred_width(child, minimum, natural);
+    }
+}
+
+/* The height of the whole box: its scrolled window does not scroll
+ * vertically, so it asks for all of its text. */
+static void md_slice_get_preferred_height(GtkWidget *widget, int *minimum, int *natural) {
+    GtkWidget *child = gtk_bin_get_child(GTK_BIN(widget));
+    *minimum = *natural = 0;
+    if (child != NULL && gtk_widget_get_visible(child)) {
+        gtk_widget_get_preferred_height(child, minimum, natural);
+    }
+}
+
+static void md_slice_size_allocate(GtkWidget *widget, GtkAllocation *alloc) {
+    MdSlice *slice = (MdSlice *)widget;
+    GtkWidget *child = gtk_bin_get_child(GTK_BIN(widget));
+    gtk_widget_set_allocation(widget, alloc);
+    if (child == NULL || !gtk_widget_get_visible(child)) {
+        return;
+    }
+    GtkAllocation part = *alloc;
+    int top = 0;
+    if (alloc->height > SLICE_MIN_HEIGHT) {
+        /* The allocation is relative to the window that shows the visible
+         * part of the main view; before that window exists, the slice
+         * starts at the top of the box. */
+        GdkWindow *window = gtk_widget_get_parent_window(widget);
+        int visible = window != NULL ? gdk_window_get_height(window) : 0;
+        if (visible <= 1) {
+            visible = SLICE_MIN_HEIGHT / 2;
+        }
+        part.height = MIN(alloc->height, visible + 2 * SLICE_MARGIN);
+        top = CLAMP(-alloc->y - SLICE_MARGIN, 0, alloc->height - part.height);
+        part.y += top;
+    }
+    /* Set first, so that the text view scrolls to the new place right away
+     * if it adjusts its position while it gets its new size. */
+    slice->top = top;
+    /* The scrolled window asked for the whole height and gets the slice:
+     * its text view shows the part it is scrolled to. */
+    gtk_widget_size_allocate(child, &part);
+    slice_scroll_text(slice);
+}
+
+static void md_slice_init(MdSlice *slice) { gtk_widget_set_has_window(GTK_WIDGET(slice), FALSE); }
+
+static void md_slice_class_init(MdSliceClass *klass) {
+    GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
+    widget_class->get_request_mode = md_slice_get_request_mode;
+    widget_class->get_preferred_width = md_slice_get_preferred_width;
+    widget_class->get_preferred_height = md_slice_get_preferred_height;
+    widget_class->size_allocate = md_slice_size_allocate;
+}
+
 /* Makes the main view lay out the line of a box again: applying a tag that
  * affects sizes to the anchor invalidates that line. The main view does not
  * always do so by itself when the size of a box changes: it only looks at
@@ -727,14 +835,18 @@ void ui_buffer_add_box(AppUI *app, int offset, gboolean code, int gutter, const 
     bx->scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(bx->scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
     g_signal_connect(bx->scroll, "scroll-event", G_CALLBACK(on_box_scroll), app);
-    g_signal_connect(bx->scroll, "size-allocate", G_CALLBACK(on_box_allocate), bx);
     gtk_container_add(GTK_CONTAINER(bx->scroll), bx->view);
+    bx->holder = g_object_new(md_slice_get_type(), NULL);
+    gtk_container_add(GTK_CONTAINER(bx->holder), bx->scroll);
+    g_signal_connect(bx->holder, "size-allocate", G_CALLBACK(on_box_allocate), bx);
+    g_signal_connect_object(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(bx->scroll)), "value-changed",
+                            G_CALLBACK(slice_scroll_text), bx->holder, G_CONNECT_SWAPPED);
     if (code) {
         /* The box lies inside the frame that the main view draws: next to
          * its left side and above its rounded bottom corners. (The line of
          * the box has 2 more pixels below it, as every line.) */
-        gtk_widget_set_margin_start(bx->scroll, CODE_BORDER);
-        gtk_widget_set_margin_bottom(bx->scroll, CODE_RADIUS - 2);
+        gtk_widget_set_margin_start(bx->holder, CODE_BORDER);
+        gtk_widget_set_margin_bottom(bx->holder, CODE_RADIUS - 2);
     }
     bx->width = MAX(gtk_widget_get_allocated_width(app->view) - 2 * app->side_margin, MIN_BOX_WIDTH);
     /* Start at about the final height (all lines are monospace), so the
@@ -750,8 +862,8 @@ void ui_buffer_add_box(AppUI *app, int offset, gboolean code, int gutter, const 
 
     g_ptr_array_add(app->boxes, bx);
     g_object_set_data(G_OBJECT(bx->view), "mdview-box", GINT_TO_POINTER((int)app->boxes->len));
-    gtk_text_view_add_child_at_anchor(GTK_TEXT_VIEW(app->view), bx->scroll, bx->anchor);
-    gtk_widget_show_all(bx->scroll);
+    gtk_text_view_add_child_at_anchor(GTK_TEXT_VIEW(app->view), bx->holder, bx->anchor);
+    gtk_widget_show_all(bx->holder);
 }
 
 int ui_top_offset(AppUI *app) {
@@ -1334,6 +1446,9 @@ int ui_monospace_width(AppUI *app) {
     return app->mono_width;
 }
 
+/* The height of a line of monospace text, measured by ui_monospace_width. */
+int ui_line_height(AppUI *app) { return app->mono_line_height; }
+
 /* Table of contents */
 void ui_toc_clear(AppUI *app) {
     gtk_container_foreach(GTK_CONTAINER(app->toc_list), destroy_child, NULL);
@@ -1859,8 +1974,10 @@ gboolean ui_snapshot(AppUI *app, const char *path) {
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     cairo_t *cr = cairo_create(surface);
     gtk_widget_draw(app->window, cr);
+    /* A widget that fails to draw leaves the context in an error state. */
+    gboolean ok = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
     cairo_destroy(cr);
-    gboolean ok = cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS;
+    ok = cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS && ok;
     cairo_surface_destroy(surface);
     return ok;
 }
@@ -1877,9 +1994,33 @@ void ui_test_box_height(AppUI *app, int box, int *allocated, int *line) {
     int y = 0;
     gtk_text_buffer_get_iter_at_child_anchor(app->buffer, &at, bx->anchor);
     gtk_text_view_get_line_yrange(GTK_TEXT_VIEW(app->view), &at, &y, line);
-    *allocated = gtk_widget_get_allocated_height(bx->scroll);
+    *allocated = gtk_widget_get_allocated_height(bx->holder);
 }
 int ui_test_view_width(AppUI *app) { return gtk_widget_get_allocated_width(app->view); }
+
+/* Reports the line of a box drawn at height y of the box (0 is its top),
+ * or -1 when that part of the box is not laid out (outside its slice). */
+int ui_test_box_line_at(AppUI *app, int box, int y) {
+    Box *bx = get_box(app, box);
+    int vx = 0, vy = 0, by = 0;
+    if (!gtk_widget_translate_coordinates(bx->holder, bx->view, 1, y, &vx, &vy) || vy < 0 ||
+        vy >= gtk_widget_get_allocated_height(bx->view)) {
+        return -1;
+    }
+    GtkTextIter it;
+    gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW(bx->view), GTK_TEXT_WINDOW_WIDGET, vx, vy, NULL, &by);
+    gtk_text_view_get_line_at_y(GTK_TEXT_VIEW(bx->view), &it, by, NULL);
+    return gtk_text_iter_get_line(&it);
+}
+
+/* Scrolls the page so that height y of a box is at height at of the
+ * window of the main view. */
+void ui_test_scroll_to_box(AppUI *app, int box, int y, int at) {
+    GtkAllocation a;
+    gtk_widget_get_allocation(get_box(app, box)->holder, &a);
+    GtkAdjustment *adj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(app->view));
+    gtk_adjustment_set_value(adj, gtk_adjustment_get_value(adj) + a.y + y - at);
+}
 
 /* Reports the horizontal scroll position of the main view, how far it
  * could scroll horizontally at most, and the vertical position (the top of

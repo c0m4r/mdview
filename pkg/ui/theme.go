@@ -117,6 +117,7 @@ func (t Theme) TagStyles(fontPt int) []NamedStyle {
 	headerPad := max(fontPt*5/12, 3)
 	add(render.TagCodeHeader, TagStyle{PixelsAbove: headerPad, PixelsBelow: headerPad})
 	add(render.TagCodeBlock, TagStyle{Family: "monospace", Foreground: t.CodeFg, NoWrap: true, Tight: true})
+	add(render.TagCodeWrap, TagStyle{Family: "monospace", Foreground: t.CodeFg, Tight: true})
 	add(render.TagCodeTop, TagStyle{PixelsAbove: CodePad(fontPt)})
 	add(render.TagCodeBottom, TagStyle{PixelsBelow: CodePad(fontPt)})
 	for tok := syntax.TokenText; tok <= syntax.TokenAttribute; tok++ {

@@ -224,6 +224,91 @@ func TestWideBlocksScroll(t *testing.T) {
 	checkNoHorizontalScroll(t, app)
 }
 
+// TestTallCodeBox opens a script of thousands of lines, some of them wider
+// than the window, so that it becomes one box much taller than cairo can
+// draw in one piece. Such a box used to stay empty, and the window around it
+// failed to draw too; now only the part of it near the window is laid out.
+// Each line must stay at its place in the box wherever the page is scrolled.
+func TestTallCodeBox(t *testing.T) {
+	if os.Getenv("MDVIEW_GUI_TESTS") == "" {
+		t.Skip("set MDVIEW_GUI_TESTS=1 to run tests that open a window")
+	}
+	app, err := NewApp(sandbox.Current())
+	if err != nil {
+		t.Skip(err)
+	}
+	const lines = 4000
+	var src strings.Builder
+	src.WriteString("#!/bin/sh\n")
+	for i := 1; i < lines; i++ {
+		fmt.Fprintf(&src, "echo %d", i)
+		if i%7 == 0 {
+			src.WriteString(" # " + strings.Repeat("wide ", 40))
+		}
+		src.WriteString("\n")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tall.sh")
+	if err := os.WriteFile(path, []byte(src.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.LoadFile(path, true); err != nil {
+		t.Fatal(err)
+	}
+	snapDir := os.Getenv("MDVIEW_SNAPSHOT_DIR")
+	if snapDir == "" {
+		snapDir = dir
+	}
+	if !app.snapshot(1000, filepath.Join(snapDir, "tall-top.png")) {
+		t.Error("the window could not be drawn")
+	}
+	if len(app.out.Boxes) != 1 {
+		t.Fatalf("want the script in one box, got %d boxes", len(app.out.Boxes))
+	}
+	checkNoHorizontalScroll(t, app)
+	if h := app.boxGeometry().boxHeights[0]; h <= 32767 {
+		t.Fatalf("the box is %d px high: the test needs one taller than cairo draws", h)
+	}
+
+	// Where the lines start in the box, and how high they are.
+	first, lineHeight := -1, 0
+	for y := 0; y < 300 && lineHeight == 0; y++ {
+		switch line := app.boxLineAt(0, y); {
+		case line == 1 && first < 0:
+			first = y
+		case line == 2 && first >= 0:
+			lineHeight = y - first
+		}
+	}
+	if first < 0 || lineHeight <= 0 {
+		t.Fatalf("cannot find the lines at the top of the box: first at %d, %d px high", first, lineHeight)
+	}
+	for _, line := range []int{1000, 2500, lines - 1} {
+		y := first + (line-1)*lineHeight + lineHeight/2
+		for _, at := range []int{40, 400} {
+			app.scrollToBox(0, y, at)
+			app.snapshotEvents(300)
+			if got := app.boxLineAt(0, y); got != line {
+				t.Errorf("line %d, %d px below the top of the window: line %d is there", line, at, got)
+			}
+		}
+	}
+	if !app.snapshot(300, filepath.Join(snapDir, "tall-end.png")) {
+		t.Error("the window could not be drawn at the end of the script")
+	}
+	checkNoHorizontalScroll(t, app)
+
+	// The box still scrolls sideways by itself, and the page vertically.
+	page, inner := app.scrollBox(0, 3, 0.5)
+	if inner <= 0 || page != 0 {
+		t.Errorf("horizontal scroll over the box: page moved %v, box %v", page, inner)
+	}
+	page, inner = app.scrollBox(0, 0.5, -3)
+	if page >= 0 || inner != 0 {
+		t.Errorf("vertical scroll over the box: page moved %v, box %v", page, inner)
+	}
+}
+
 // TestBoxesFollowTheWindow gives a window another width than the one its
 // document was laid out for, first before the window is on the screen: a
 // tiling window manager does that to every new window. The line of a box

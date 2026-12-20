@@ -407,6 +407,45 @@ func TestOnlyBlocksWiderThanTheViewAreBoxes(t *testing.T) {
 	}
 }
 
+// A box is one line of the main view, and GTK cannot lay out a line taller
+// than about two million pixels: a block taller than that stays in the text,
+// and the long lines of code wrap instead of making the page wider.
+func TestBlocksTooTallForABox(t *testing.T) {
+	wideLine := strings.Repeat("x", 100)
+	code := strings.Repeat("short\n", 99) + wideLine
+	opts := Options{CharWidth: 10, QuoteIndent: 30, BaseMargin: 40, Width: 600, LineHeight: 20}
+	if out := Render(markdown.ParseCode(code, "sh"), opts); len(out.Boxes) != 1 {
+		t.Fatalf("100 lines of 20 px fit in a box: got %d boxes", len(out.Boxes))
+	}
+	opts.LineHeight = maxBoxHeight/100 + 1
+	out := Render(markdown.ParseCode(code, "sh"), opts)
+	checkInvariants(t, out)
+	if len(out.Boxes) != 0 || len(out.Codes) != 1 || len(out.Breakpoints) != 0 {
+		t.Fatalf("want the code in the text: %d boxes, codes %+v, breakpoints %v", len(out.Boxes), out.Codes, out.Breakpoints)
+	}
+	c := out.Codes[0]
+	if got := string(finalText(out)[c.Start:c.End]); got != code+"\n" {
+		t.Errorf("code in the text = %q", got)
+	}
+	for _, s := range out.Spans {
+		if s.Tag == TagCodeBlock {
+			t.Fatalf("a line of the block does not wrap: %+v", s)
+		}
+	}
+	if !hasSpan(out, TagCodeWrap, c.End-len(wideLine)-1, c.End-1) {
+		t.Errorf("the wide line is not tagged %s: %+v", TagCodeWrap, out.Spans)
+	}
+}
+
+func hasSpan(out *Output, tag string, start, end int) bool {
+	for _, s := range out.Spans {
+		if s.Tag == tag && s.Start <= start && s.End >= end {
+			return true
+		}
+	}
+	return false
+}
+
 func TestAlertsTasksFootnotes(t *testing.T) {
 	out := renderString(t, "> [!WARNING]\n> Careful[^n]\n\n- [x] done\n- [ ] todo\n\n[^n]: The note.")
 	if tags := tagsAt(t, out, "Warning"); !tags["alert_warning"] {

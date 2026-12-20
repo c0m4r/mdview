@@ -159,7 +159,8 @@ func (a *App) renderDocument(keepOffset int) {
 		charWidth = a.fontPt * 8 / 10
 	}
 	width := int(C.ui_view_width(a.ui))
-	out := render.Render(a.doc, render.Options{CharWidth: charWidth, QuoteIndent: 2 * charWidth, BaseMargin: sideMargin, Width: width})
+	out := render.Render(a.doc, render.Options{CharWidth: charWidth, QuoteIndent: 2 * charWidth, BaseMargin: sideMargin,
+		Width: width, LineHeight: int(C.ui_line_height(a.ui))})
 	a.out, a.renderWidth = out, width
 
 	text := cstr(out.Text)
@@ -522,7 +523,8 @@ func (a *App) showSecurityInfo() {
 }
 
 // snapshot lets pending events run for ms milliseconds and saves the window
-// as a PNG (test support).
+// as a PNG. It reports false if the window could not be drawn or saved
+// (test support).
 func (a *App) snapshot(ms int, path string) bool {
 	C.ui_process_events(C.int(ms))
 	p := cstr(path)
@@ -560,6 +562,18 @@ func (a *App) scrollBox(box int, dx, dy float64) (page, inner float64) {
 	var p, i C.double
 	C.ui_test_scroll_box(a.ui, C.int(box), C.double(dx), C.double(dy), &p, &i)
 	return float64(p), float64(i)
+}
+
+// boxLineAt returns the line of a box drawn at height y of the box, or -1
+// where the box is not laid out (test support).
+func (a *App) boxLineAt(box, y int) int {
+	return int(C.ui_test_box_line_at(a.ui, C.int(box), C.int(y)))
+}
+
+// scrollToBox scrolls the page so that height y of a box is at height at
+// of the visible part of the main view (test support).
+func (a *App) scrollToBox(box, y, at int) {
+	C.ui_test_scroll_to_box(a.ui, C.int(box), C.int(y), C.int(at))
 }
 
 // selectText selects characters of the main view (box < 0) or of a box the

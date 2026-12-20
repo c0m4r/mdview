@@ -61,6 +61,7 @@ void ui_set_auto_reload(AppUI *app, gboolean active);
 void ui_set_theme(AppUI *app, const char *css, gboolean dark, const char *search_bg, const char *search_fg,
                   const char *active_bg, const char *active_fg, const UiStyle *style);
 int ui_monospace_width(AppUI *app);
+int ui_line_height(AppUI *app);
 
 void ui_define_tag(AppUI *app, const char *name, const UiTagStyle *style);
 void ui_buffer_set(AppUI *app, const char *text);
@@ -101,6 +102,8 @@ int ui_test_box_count(AppUI *app);
 int ui_test_box_width(AppUI *app, int box);
 int ui_test_view_width(AppUI *app);
 void ui_test_box_height(AppUI *app, int box, int *allocated, int *line);
+int ui_test_box_line_at(AppUI *app, int box, int y);
+void ui_test_scroll_to_box(AppUI *app, int box, int y, int at);
 void ui_test_hscroll(AppUI *app, double *value, double *overflow, double *vvalue);
 void ui_test_scroll_box(AppUI *app, int box, double dx, double dy, double *page, double *inner);
 void ui_test_select(AppUI *app, int box, int start, int end, gboolean copy);

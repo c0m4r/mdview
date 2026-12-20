@@ -36,6 +36,7 @@ const (
 	TagFootnoteLabel = "footnote_label"
 	TagCodeHeader    = "code_header" // the empty line the header of a code block is drawn in
 	TagCodeBlock     = "code_block"
+	TagCodeWrap      = "code_wrap"   // lines of a code block too tall for a box: they wrap
 	TagCodeTop       = "code_top"    // first line of a code block in the text: padding above
 	TagCodeBottom    = "code_bottom" // last line: padding below
 	TagQuote         = "quote"
@@ -60,7 +61,7 @@ const (
 func KnownTags() []string {
 	tags := []string{
 		TagBold, TagItalic, TagStrike, TagUnderline, TagMark, TagSub, TagSup, TagKbd, TagCode,
-		TagLink, TagImage, TagFootnoteRef, TagFootnoteLabel, TagCodeHeader, TagCodeBlock, TagCodeTop,
+		TagLink, TagImage, TagFootnoteRef, TagFootnoteLabel, TagCodeHeader, TagCodeBlock, TagCodeWrap, TagCodeTop,
 		TagCodeBottom, TagQuote, TagListMarker, TagTaskMarker, TagTaskDone, TagTableBorder,
 		TagTableHeader, TagTableCell, TagRule, TagHTMLBlock, TagEmpty,
 	}
@@ -213,7 +214,16 @@ type Options struct {
 	// fit stay in the text; wider ones become boxes. 0 makes every table
 	// and code block a box.
 	Width int
+	// LineHeight is the height of a line of monospace text in pixels. A
+	// table or code block taller than maxBoxHeight stays in the text, and
+	// the long lines of such a code block wrap. 0 sets no limit.
+	LineHeight int
 }
+
+// maxBoxHeight is the tallest box, in pixels. A box is one line of the main
+// view, and Pango measures lines in 1/1024 pixels in an int32: a box over
+// 2097151 pixels high overflows, and the page cannot be drawn.
+const maxBoxHeight = 1 << 20
 
 // Render lays out doc.
 func Render(doc *markdown.Document, opts Options) *Output {
@@ -261,6 +271,7 @@ type builder struct {
 	quotes  []Quote
 	boxes   []Box
 	boxed   bool // lays out the content of a box
+	wrap    bool // lays out a code block too tall for a box
 	// view widths at which a block switches between inline and box
 	breakpoints []int
 
@@ -297,14 +308,22 @@ func (b *builder) wide(code bool, gutter int, fill func(c *builder)) (boxed bool
 	c.boxed = true
 	c.bulletDepth = b.bulletDepth
 	fill(c)
+	inline := func(wrap bool) bool {
+		b.lm += gutter
+		b.wrap = wrap
+		fill(b)
+		b.wrap = false
+		b.lm -= gutter
+		return false
+	}
+	if b.opts.LineHeight > 0 && (strings.Count(c.text.String(), "\n")+1)*b.opts.LineHeight > maxBoxHeight {
+		return inline(true)
+	}
 	if b.opts.Width > 0 {
 		need := b.blockWidth(c) + gutter
 		b.breakpoints = append(b.breakpoints, need)
 		if need <= b.opts.Width {
-			b.lm += gutter
-			fill(b)
-			b.lm -= gutter
-			return false
+			return inline(false)
 		}
 	}
 	b.box(code, gutter, c)
@@ -533,20 +552,24 @@ func (b *builder) gutterWidth(cb *markdown.CodeBlock) int {
 // that is selected and copied is the line of the document.
 func (b *builder) codeBody(cb *markdown.CodeBlock) {
 	start, last, second := b.pos, b.pos, -1
+	code := TagCodeBlock
+	if b.wrap {
+		code = TagCodeWrap
+	}
 	for _, tok := range syntax.Highlight(cb.Content, cb.Language) {
 		tag := SyntaxTag(tok.Type)
 		for i, part := range strings.Split(tok.Value, "\n") {
 			if i > 0 {
-				b.write("\n", TagCodeBlock)
+				b.write("\n", code)
 				last = b.pos
 				if second < 0 {
 					second = b.pos
 				}
 			}
-			b.write(part, TagCodeBlock, tag)
+			b.write(part, code, tag)
 		}
 	}
-	b.write("\n", TagCodeBlock)
+	b.write("\n", code)
 	if b.boxed {
 		return // the view of a box has margins of its own
 	}
