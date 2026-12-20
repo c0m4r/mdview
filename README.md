@@ -1,5 +1,7 @@
 # mdview 🚀
 
+<img src="mdview.png" alt="mdview logo">
+
 **mdview** is a fast, lightweight, and secure native Markdown viewer GUI designed for Linux desktops (GNOME, KDE Plasma, XFCE, Sway, Hyprland, i3, MATE, Cinnamon, etc.), running natively on both **Wayland** and **X11**.
 
 Built in **Go 1.27.1** with **ZERO third-party Go dependencies** and Linux **Landlock LSM sandboxing**.
